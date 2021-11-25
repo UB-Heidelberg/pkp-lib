@@ -18,6 +18,7 @@ use APP\i18n\AppLocale;
 use APP\submission\Collector as AppCollector;
 use Exception;
 use Illuminate\Database\Query\Builder;
+use Illuminate\Database\Query\JoinClause;
 use Illuminate\Support\Facades\DB;
 
 use PKP\core\Core;
@@ -37,18 +38,18 @@ abstract class Collector implements CollectorInterface
     public const ORDER_DIR_DESC = 'DESC';
 
     public DAO $dao;
-    public ?array $categoryIds;
-    public ?array $contextIds;
-    public ?int $count;
-    public ?int $daysInactive;
+    public ?array $categoryIds = null;
+    public ?array $contextIds = null;
+    public ?int $count = null;
+    public ?int $daysInactive = null;
     public bool $isIncomplete = false;
     public bool $isOverdue = false;
-    public ?int $offset;
+    public ?int $offset = null;
     public string $orderBy = self::ORDERBY_DATE_SUBMITTED;
     public string $orderDirection = 'DESC';
-    public string $searchPhrase = '';
-    public ?array $statuses;
-    public ?array $stageIds;
+    public ?string $searchPhrase = null;
+    public ?array $statuses = null;
+    public ?array $stageIds = null;
 
     /** @var array|int */
     public $assignedTo = null;
@@ -141,7 +142,7 @@ abstract class Collector implements CollectorInterface
     /**
      * Limit results to submissions matching this search query
      */
-    public function searchPhrase(string $phrase): AppCollector
+    public function searchPhrase(?string $phrase): AppCollector
     {
         $this->searchPhrase = $phrase;
         return $this;
@@ -194,7 +195,8 @@ abstract class Collector implements CollectorInterface
      */
     public function getQueryBuilder(): Builder
     {
-        $q = DB::table('submissions as s')
+        $q = DB::table('submissions AS s')
+            ->leftJoin('publications AS po', 's.current_publication_id', '=', 'po.publication_id')
             ->select(['s.*']);
 
         // Never permit a query without a context_id unless the CONTEXT_ID_ALL wildcard
@@ -208,7 +210,6 @@ abstract class Collector implements CollectorInterface
         switch ($this->orderBy) {
             case self::ORDERBY_DATE_PUBLISHED:
                 $q->addSelect(['po.date_published']);
-                $q->leftJoin('publications as po', 's.current_publication_id', '=', 'po.publication_id');
                 $q->orderBy('po.date_published', $this->orderDirection);
                 break;
             case self::ORDERBY_LAST_ACTIVITY:
@@ -219,20 +220,23 @@ abstract class Collector implements CollectorInterface
                 break;
             case self::ORDERBY_SEQUENCE:
                 $q->addSelect(['po.seq']);
-                $q->leftJoin('publications as po', 's.current_publication_id', '=', 'po.publication_id');
                 $q->orderBy('po.seq', $this->orderDirection);
                 break;
             case self::ORDERBY_TITLE:
                 $locale = AppLocale::getLocale();
                 $q->leftJoin('publications as publication_tlp', 's.current_publication_id', '=', 'publication_tlp.publication_id')
-                    ->leftJoin('publication_settings as publication_tlps', 'publication_tlp.publication_id', '=', 'publication_tlps.publication_id')
-                    ->where('publication_tlps.setting_name', '=', 'title')
-                    ->where('publication_tlps.locale', '=', $locale);
+                    ->leftJoin('publication_settings as publication_tlps', function (JoinClause $join) use ($locale) {
+                        $join->on('publication_tlp.publication_id', '=', 'publication_tlps.publication_id')
+                            ->where('publication_tlps.setting_name', '=', 'title')
+                            ->where('publication_tlps.setting_value', '!=', '')
+                            ->where('publication_tlps.locale', '=', $locale);
+                    });
                 $q->leftJoin('publications as publication_tlpl', 's.current_publication_id', '=', 'publication_tlpl.publication_id')
-                    ->leftJoin('publication_settings as publication_tlpsl', 'publication_tlp.publication_id', '=', 'publication_tlpsl.publication_id')
-                    ->where('publication_tlpsl.setting_name', '=', 'title')
-                    ->where('publication_tlpsl.locale', '=', DB::raw('s.locale'));
-
+                    ->leftJoin('publication_settings as publication_tlpsl', function (JoinClause $join) {
+                        $join->on('publication_tlp.publication_id', '=', 'publication_tlpsl.publication_id')
+                            ->on('publication_tlpsl.locale', '=', 's.locale')
+                            ->where('publication_tlpsl.setting_name', '=', 'title');
+                    });
                 $coalesceTitles = 'COALESCE(publication_tlps.setting_value, publication_tlpsl.setting_value)';
                 $q->addSelect([DB::raw($coalesceTitles)]);
                 $q->orderBy(DB::raw($coalesceTitles), $this->orderDirection);
@@ -316,42 +320,35 @@ abstract class Collector implements CollectorInterface
         }
 
         // search phrase
-        if (!empty($this->searchPhrase)) {
+        if ($this->searchPhrase !== null) {
+            $likePattern = DB::raw("CONCAT('%', LOWER(?), '%')");
             $words = explode(' ', $this->searchPhrase);
-            if (count($words)) {
-                $q->leftJoin('publications as p', 'p.submission_id', '=', 's.submission_id')
-                    ->leftJoin('publication_settings as ps', 'p.publication_id', '=', 'ps.publication_id')
-                    ->leftJoin('authors as au', 'p.publication_id', '=', 'au.publication_id')
-                    ->leftJoin('author_settings as aus', 'aus.author_id', '=', 'au.author_id');
-
-                foreach ($words as $word) {
-                    $word = strtolower(addcslashes($word, '%_'));
-                    $q->where(function ($q) use ($word, $isAssignedOnly) {
-                        $q->where(function ($q) use ($word) {
-                            $q->where('ps.setting_name', 'title');
-                            $q->where(DB::raw('lower(ps.setting_value)'), 'LIKE', "%{$word}%");
-                        })
-                            ->orWhere(function ($q) use ($word) {
-                                $q->where('aus.setting_name', Identity::IDENTITY_SETTING_GIVENNAME);
-                                $q->where(DB::raw('lower(aus.setting_value)'), 'LIKE', "%{$word}%");
-                            })
-                            ->orWhere(function ($q) use ($word) {
-                                $q->where('aus.setting_name', Identity::IDENTITY_SETTING_FAMILYNAME);
-                                $q->where(DB::raw('lower(aus.setting_value)'), 'LIKE', "%{$word}%");
-                            })
-                            ->orWhere(function ($q) use ($word) {
-                                $q->where('aus.setting_name', 'orcid');
-                                $q->where(DB::raw('lower(aus.setting_value)'), '=', "{$word}");
-                            });
-                        // Prevent reviewers from matching searches by author name
-                        if ($isAssignedOnly) {
-                            $q->whereNull('ra.reviewer_id');
-                        }
-                        if (ctype_digit((string) $word)) {
-                            $q->orWhere('s.submission_id', '=', $word);
-                        }
+            foreach ($words as $word) {
+                $q->where(function ($query) use ($word, $likePattern) {
+                    $query->whereIn('s.submission_id', function ($query) use ($word, $likePattern) {
+                        $query->select('p.submission_id')->from('publications AS p')
+                            ->join('publication_settings AS ps', 'p.publication_id', '=', 'ps.publication_id')
+                            ->where('ps.setting_name', '=', 'title')
+                            ->where(DB::raw('LOWER(ps.setting_value)'), 'LIKE', $likePattern)->addBinding($word);
                     });
-                }
+                    $query->orWhereIn('s.submission_id', function ($query) use ($word, $likePattern) {
+                        $query->select('p.submission_id')->from('publications AS p')
+                            ->join('authors AS au', 'au.publication_id', '=', 'p.publication_id')
+                            ->join('author_settings AS aus', 'aus.author_id', '=', 'au.author_id')
+                            ->whereIn('aus.setting_name', [
+                                Identity::IDENTITY_SETTING_GIVENNAME,
+                                Identity::IDENTITY_SETTING_FAMILYNAME,
+                                'orcid'
+                            ])
+                            ->where(DB::raw('lower(aus.setting_value)'), 'LIKE', $likePattern)->addBinding($word);
+                    });
+                    if (ctype_digit((string) $word)) {
+                        $query->orWhere('s.submission_id', '=', $word);
+                    }
+                });
+            }
+            if ($isAssignedOnly) {
+                $q->whereNull('ra.reviewer_id');
             }
         }
 

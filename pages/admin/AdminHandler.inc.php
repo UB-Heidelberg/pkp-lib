@@ -145,7 +145,7 @@ class AdminHandler extends Handler
     {
         $this->setupTemplate($request);
         $templateMgr = TemplateManager::getManager($request);
-        $breadcrumbs = $templateMgr->get_template_vars('breadcrumbs');
+        $breadcrumbs = $templateMgr->getTemplateVars('breadcrumbs');
         $breadcrumbs[] = [
             'id' => 'contexts',
             'name' => __('admin.hostedContexts'),
@@ -202,7 +202,7 @@ class AdminHandler extends Handler
             ],
         ]);
 
-        $breadcrumbs = $templateMgr->get_template_vars('breadcrumbs');
+        $breadcrumbs = $templateMgr->getTemplateVars('breadcrumbs');
         $breadcrumbs[] = [
             'id' => 'settings',
             'name' => __('admin.siteSettings'),
@@ -314,7 +314,7 @@ class AdminHandler extends Handler
             'components' => $components,
         ]);
 
-        $breadcrumbs = $templateMgr->get_template_vars('breadcrumbs');
+        $breadcrumbs = $templateMgr->getTemplateVars('breadcrumbs');
         $breadcrumbs[] = [
             'id' => 'contexts',
             'name' => __('admin.hostedContexts'),
@@ -369,7 +369,7 @@ class AdminHandler extends Handler
 
         $templateMgr = TemplateManager::getManager($request);
 
-        $breadcrumbs = $templateMgr->get_template_vars('breadcrumbs');
+        $breadcrumbs = $templateMgr->getTemplateVars('breadcrumbs');
         $breadcrumbs[] = [
             'id' => 'wizard',
             'name' => __('admin.systemInformation'),
@@ -404,9 +404,13 @@ class AdminHandler extends Handler
      */
     public function expireSessions($args, $request)
     {
+        if (!$request->checkCSRF()) {
+            return new JSONMessage(false);
+        }
+
         $sessionDao = DAORegistry::getDAO('SessionDAO'); /** @var SessionDAO $sessionDao */
         $sessionDao->deleteAllSessions();
-        $request->redirect(null, 'admin');
+        $request->redirect(null, 'login');
     }
 
     /**
@@ -417,6 +421,10 @@ class AdminHandler extends Handler
      */
     public function clearTemplateCache($args, $request)
     {
+        if (!$request->checkCSRF()) {
+            return new JSONMessage(false);
+        }
+
         $templateMgr = TemplateManager::getManager($request);
         $templateMgr->clearTemplateCache();
         $templateMgr->clearCssCache();
@@ -431,6 +439,10 @@ class AdminHandler extends Handler
      */
     public function clearDataCache($args, $request)
     {
+        if (!$request->checkCSRF()) {
+            return new JSONMessage(false);
+        }
+
         // Clear the CacheManager's caches
         $cacheManager = CacheManager::getManager();
         $cacheManager->flush();
@@ -441,10 +453,8 @@ class AdminHandler extends Handler
     /**
      * Download scheduled task execution log file.
      */
-    public function downloadScheduledTaskLogFile()
+    public function downloadScheduledTaskLogFile($args, $request)
     {
-        $request = Application::get()->getRequest();
-
         $file = basename($request->getUserVar('file'));
         ScheduledTaskHelper::downloadExecutionLog($file);
     }
@@ -452,11 +462,14 @@ class AdminHandler extends Handler
     /**
      * Clear scheduled tasks execution logs.
      */
-    public function clearScheduledTaskLogFiles()
+    public function clearScheduledTaskLogFiles($args, $request)
     {
+        if (!$request->checkCSRF()) {
+            return new JSONMessage(false);
+        }
+
         ScheduledTaskHelper::clearExecutionLogs();
 
-        $request = Application::get()->getRequest();
         $request->redirect(null, 'admin');
     }
 }

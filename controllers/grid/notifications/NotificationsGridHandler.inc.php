@@ -21,6 +21,7 @@ use PKP\controllers\grid\feature\PagingFeature;
 use PKP\controllers\grid\feature\selectableItems\SelectableItemsFeature;
 use PKP\controllers\grid\GridColumn;
 use PKP\controllers\grid\GridHandler;
+use PKP\core\JSONMessage;
 use PKP\linkAction\LinkAction;
 
 use PKP\linkAction\request\NullAction;
@@ -184,6 +185,9 @@ class NotificationsGridHandler extends GridHandler
      */
     public function markNew($args, $request)
     {
+        if (!$request->checkCSRF()) {
+            return new JSONMessage(false);
+        }
         $notificationDao = DAORegistry::getDAO('NotificationDAO'); /** @var NotificationDAO $notificationDao */
         $user = $request->getUser();
 
@@ -209,6 +213,9 @@ class NotificationsGridHandler extends GridHandler
      */
     public function markRead($args, $request)
     {
+        if (!$request->checkCSRF()) {
+            return new JSONMessage(false);
+        }
         $notificationDao = DAORegistry::getDAO('NotificationDAO'); /** @var NotificationDAO $notificationDao */
         $user = $request->getUser();
 
@@ -242,6 +249,9 @@ class NotificationsGridHandler extends GridHandler
      */
     public function deleteNotifications($args, $request)
     {
+        if (!$request->checkCSRF()) {
+            return new JSONMessage(false);
+        }
         $notificationDao = DAORegistry::getDAO('NotificationDAO'); /** @var NotificationDAO $notificationDao */
         $user = $request->getUser();
 

@@ -16,15 +16,20 @@
 namespace PKP\mail\mailables;
 
 use PKP\context\Context;
-use PKP\core\PKPServices;
+use PKP\facades\Repo;
 use PKP\mail\Mailable;
-use PKP\mail\EmailTemplate;
+use PKP\emailTemplate\EmailTemplate;
+use PKP\mail\Recipient;
 
 class ValidateEmailContext extends Mailable
 {
     use Recipient;
 
     public const EMAIL_KEY = 'USER_VALIDATE';
+
+    protected static ?string $name = 'mailable.validateEmailContext.name';
+
+    protected static ?string $description = 'mailable.validateEmailContext.description';
 
     public function __construct(Context $context)
     {
@@ -33,6 +38,6 @@ class ValidateEmailContext extends Mailable
 
     public function getTemplate(int $contextId) : EmailTemplate
     {
-        return PKPServices::get('emailTemplate')->getByKey($contextId, self::EMAIL_KEY);
+        return Repo::emailTemplate()->getByKey($contextId, self::EMAIL_KEY);
     }
 }

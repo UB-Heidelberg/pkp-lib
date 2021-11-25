@@ -167,8 +167,8 @@ class UserGridRow extends GridRow
 
                 $canAdminister = Validation::canAdminister($this->getId(), $request->getUser()->getId());
                 if (
-                    !Validation::isLoggedInAs() and
-                    $request->getUser()->getId() != $this->getId() and
+                    !Validation::isLoggedInAs() &&
+                    $request->getUser()->getId() != $this->getId() &&
                     $canAdminister
                 ) {
                     $dispatcher = $router->getDispatcher();
@@ -186,8 +186,11 @@ class UserGridRow extends GridRow
                     );
                 }
 
-                // do not allow the deletion of the admin account.
-                if ($rowId > 1 && $canAdminister) {
+		// do not allow the deletion of your own account.
+		if (
+			$request->getUser()->getId() != $this->getId() and
+			$canAdminister
+		) {
                     $this->addAction(
                         new LinkAction(
                             'mergeUser',
